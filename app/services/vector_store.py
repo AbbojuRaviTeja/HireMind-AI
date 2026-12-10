@@ -27,8 +27,10 @@ def upsert_documents(vectors: list[dict]) -> None:
     get_index().upsert(vectors=vectors)
 
 
-def query_similar(vector: list[float], top_k: int = 6) -> list[dict]:
-    result = get_index().query(vector=vector, top_k=top_k, include_metadata=True)
+def query_similar(vector: list[float], top_k: int = 6, category: str | None = None) -> list[dict]:
+    """Nearest knowledge-base entries; with `category`, only entries filed under that category."""
+    kwargs = {"filter": {"category": {"$eq": category}}} if category else {}
+    result = get_index().query(vector=vector, top_k=top_k, include_metadata=True, **kwargs)
     return [
         {"text": match["metadata"]["text"], "category": match["metadata"].get("category", ""), "score": match["score"]}
         for match in result.get("matches", [])

@@ -12,6 +12,10 @@ from app.services.score_guard import SECTION_NAMES, route_after_score, validatio
 from app.services.vector_store import query_similar
 
 
+RETRIEVE_GENERAL = 6
+RETRIEVE_ROLE = 2
+
+
 class SectionScore(BaseModel):
     name: str
     score: int = Field(ge=0, le=100)
@@ -33,6 +37,7 @@ class ScoreState(TypedDict, total=False):
     job_description: Optional[str]
     keyword_matches: list
     missing_keywords: list
+    jd_match: Optional[dict]
     retrieved: list
     signals: dict
     analysis: Optional[dict]
@@ -52,6 +57,10 @@ Score exactly these {len(SECTION_NAMES)} sections, in this order, using these ex
   weighing formatting/parseability and keyword coverage more heavily than prose quality.
 - Each section score (0-100) should reflect that section's actual completeness and
   quality based on the resume text and the provided signals for that section.
+- When a job description match is provided, treat its requirement statuses as ground truth.
+  Never say the resume covers a requirement listed as NOT evidenced or weakly evidenced, and
+  make the suggestions address the most important of those gaps (high importance first) with
+  specific, honest advice: what real experience to surface, or what to learn if it is missing.
 - suggestions: 4-8 concrete, specific, actionable suggestions the candidate can act on,
   grounded in the retrieved best-practice guidance and tailored to this resume's actual
   weaknesses (reference specific missing keywords by name when relevant — they are
@@ -69,7 +78,16 @@ _prompt = ChatPromptTemplate.from_messages(
 def retrieve_node(state: ScoreState) -> dict:
     try:
         query = build_retrieval_query(state["resume_text"], state.get("target_role"), state.get("job_description"))
-        retrieved = query_similar(embed_text(query), top_k=6)
+        vector = embed_text(query)
+        retrieved = query_similar(vector, top_k=RETRIEVE_GENERAL)
+        if state.get("target_role"):
+            # Guarantee role-specific guidance even when general advice scores higher.
+            seen = {c["text"] for c in retrieved}
+            retrieved += [
+                c
+                for c in query_similar(vector, top_k=RETRIEVE_ROLE, category=f"role_{state['target_role']}")
+                if c["text"] not in seen
+            ]
     except Exception as exc:  # noqa: BLE001
         raise RagServiceError("Knowledge base retrieval failed. Please try again shortly.") from exc
     return {"retrieved": retrieved}
@@ -90,6 +108,7 @@ def score_node(state: ScoreState) -> dict:
         target_role=state.get("target_role"),
         job_description=state.get("job_description"),
         validation_error=state.get("validation_error") or "",
+        jd_match=state.get("jd_match"),
     )
     model = ChatOpenAI(model=config.CHAT_MODEL, temperature=0.2, api_key=config.OPENAI_API_KEY)
     try:
@@ -126,6 +145,7 @@ def run_scoring_graph(
     job_description: Optional[str],
     keyword_matches: list,
     missing_keywords: list,
+    jd_match: Optional[dict] = None,
 ) -> dict:
     global _graph
     if _graph is None:
@@ -141,6 +161,7 @@ def run_scoring_graph(
                 "job_description": job_description,
                 "keyword_matches": keyword_matches,
                 "missing_keywords": missing_keywords,
+                "jd_match": jd_match,
                 "attempt": 0,
                 "validation_error": "",
             }

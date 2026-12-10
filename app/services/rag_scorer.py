@@ -41,6 +41,20 @@ def build_retrieval_query(resume_text: str, target_role: Optional[str], job_desc
     return "\n".join(parts)
 
 
+def format_jd_match(jd_match: Optional[dict]) -> str:
+    if not jd_match:
+        return "(no job description comparison available)"
+    rows = jd_match["requirements"]
+    lines = [f"Overall coverage of the job description's requirements: {jd_match['matchScore']}/100"]
+    for status, label in (("missing", "NOT evidenced in the resume"), ("partial", "only weakly evidenced")):
+        items = [f"[{r['importance']}] {r['text']}" for r in rows if r["status"] == status][:8]
+        if items:
+            lines.append(f"Requirements {label}:\n" + "\n".join(f"  - {t}" for t in items))
+    covered = sum(1 for r in rows if r["status"] == "covered")
+    lines.append(f"Requirements covered: {covered} of {len(rows)}")
+    return "\n".join(lines)
+
+
 def build_user_prompt(
     resume_text: str,
     retrieved: List[dict],
@@ -50,6 +64,7 @@ def build_user_prompt(
     target_role: Optional[str],
     job_description: Optional[str],
     validation_error: str = "",
+    jd_match: Optional[dict] = None,
 ) -> str:
     context_block = "\n\n".join(f"- ({c['category']}) {c['text']}" for c in retrieved) or "(none retrieved)"
     found_keywords = [k["keyword"] for k in keyword_matches if k["found"]]
@@ -63,6 +78,9 @@ PRECOMPUTED STRUCTURAL SIGNALS (ground truth, do not contradict these):
 KEYWORD MATCH RESULTS (ground truth — found in resume vs missing):
 Found: {", ".join(found_keywords) or "(none)"}
 Missing: {", ".join(missing_keywords) or "(none)"}
+
+JOB DESCRIPTION MATCH (ground truth, computed from the resume and the job description):
+{format_jd_match(jd_match)}
 
 TARGET ROLE: {target_role or "(not specified)"}
 JOB DESCRIPTION: {job_description[:2000] if job_description else "(not provided)"}
@@ -80,6 +98,7 @@ def generate_rag_analysis(
     job_description: Optional[str],
     keyword_matches: List[dict],
     missing_keywords: List[str],
+    jd_match: Optional[dict] = None,
 ) -> dict:
     from app.services.scoring_graph import run_scoring_graph
 
@@ -91,4 +110,5 @@ def generate_rag_analysis(
         job_description=job_description,
         keyword_matches=keyword_matches,
         missing_keywords=missing_keywords,
+        jd_match=jd_match,
     )

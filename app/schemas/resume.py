@@ -15,6 +15,20 @@ class ResumeSection(BaseModel):
     feedback: str
 
 
+class JdRequirementMatch(BaseModel):
+    text: str
+    importance: Literal["high", "medium", "low"]
+    status: Literal["covered", "partial", "missing"]
+    similarity: float
+    evidence: Optional[str] = None
+
+
+class JdMatch(BaseModel):
+    matchScore: int
+    requirements: List[JdRequirementMatch]
+    missingRequirements: List[str]
+
+
 class ResumeAnalysisResult(BaseModel):
     resumeText: str
     overallScore: int
@@ -23,6 +37,7 @@ class ResumeAnalysisResult(BaseModel):
     keywords: List[KeywordMatch]
     missingKeywords: List[str]
     suggestions: List[str]
+    jdMatch: Optional[JdMatch] = None
 
 
 class ResumeAnalyzeRequest(BaseModel):

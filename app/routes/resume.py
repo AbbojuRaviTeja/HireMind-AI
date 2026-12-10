@@ -1,12 +1,28 @@
+import logging
+
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 
 from app.schemas.resume import ResumeAnalysisResult
+from app.services.embeddings import embed_texts
+from app.services.jd_matcher import match_requirements
 from app.services.keyword_matcher import build_target_keywords, match_keywords
 from app.services.rag_scorer import RagServiceError, generate_rag_analysis
 from app.services.section_parser import extract_contact_info, parse_sections
 from app.services.text_extraction import UnsupportedResumeFormatError, extract_text
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/resume", tags=["resume"])
+
+
+def _compare_with_job_description(resume_text: str, job_description):
+    """Semantic coverage of the job description. Optional: scoring still works without it."""
+    if not job_description or not job_description.strip():
+        return None
+    try:
+        return match_requirements(resume_text, job_description, embed_texts)
+    except Exception:  # noqa: BLE001
+        logger.warning("Job description matching failed; continuing without it", exc_info=True)
+        return None
 
 
 @router.post("/analyze", response_model=ResumeAnalysisResult)
@@ -36,6 +52,8 @@ async def analyze_resume(
     target_keywords, _source = build_target_keywords(jobDescription, targetRole)
     keyword_matches, missing_keywords = match_keywords(resume_text, target_keywords)
 
+    jd_match = _compare_with_job_description(resume_text, jobDescription)
+
     try:
         rag_result = generate_rag_analysis(
             resume_text=resume_text,
@@ -45,6 +63,7 @@ async def analyze_resume(
             job_description=jobDescription,
             keyword_matches=keyword_matches,
             missing_keywords=missing_keywords,
+            jd_match=jd_match,
         )
     except RagServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -57,4 +76,5 @@ async def analyze_resume(
         keywords=keyword_matches,
         missingKeywords=missing_keywords,
         suggestions=rag_result["suggestions"],
+        jdMatch=jd_match,
     )
