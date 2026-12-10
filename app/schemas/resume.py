@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class KeywordMatch(BaseModel):
@@ -38,6 +38,22 @@ class ResumeAnalysisResult(BaseModel):
     missingKeywords: List[str]
     suggestions: List[str]
     jdMatch: Optional[JdMatch] = None
+
+
+class RewriteRequest(BaseModel):
+    bullets: List[str] = Field(min_length=1, max_length=10)
+    targetRole: Optional[str] = Field(default=None, max_length=100)
+    jobDescription: Optional[str] = Field(default=None, max_length=10000)
+
+
+class RewrittenBullet(BaseModel):
+    original: str
+    improved: str
+    reason: str
+
+
+class RewriteResult(BaseModel):
+    bullets: List[RewrittenBullet]
 
 
 class ResumeAnalyzeRequest(BaseModel):
